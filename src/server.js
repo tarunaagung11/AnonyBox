@@ -535,6 +535,34 @@ app.patch('/api/admin/complaints/:id/visibility', requireAdmin, (req, res) => {
   return res.json({ complaint: updatedAdmin });
 });
 
+app.delete('/api/admin/complaints/:id', requireAdmin, (req, res) => {
+  const complaintId = Number(req.params.id);
+  const existing = getAdminComplaintById(complaintId);
+  if (!existing) {
+    return res.status(404).json({ error: 'Saran tidak ditemukan.' });
+  }
+
+  const session = getSessionById(existing.session_id);
+  db.prepare('DELETE FROM complaints WHERE id = ?').run(complaintId);
+
+  if (session) {
+    io.to(`display:${session.slug}`).emit('display:complaint:removed', {
+      id: complaintId,
+    });
+    if (existing.is_highlighted) {
+      io.to(`display:${session.slug}`).emit('display:complaint:highlighted', {
+        complaint: null,
+      });
+    }
+    io.to(`admin:${session.slug}`).emit('admin:complaint:deleted', {
+      id: complaintId,
+      session_id: session.id,
+    });
+  }
+
+  return res.json({ ok: true, id: complaintId });
+});
+
 app.patch('/api/admin/complaints/:id/highlight', requireAdmin, (req, res) => {
   const complaintId = Number(req.params.id);
   const highlighted = Boolean(req.body?.highlighted);
@@ -594,6 +622,34 @@ app.patch('/api/admin/complaints/:id/followup', requireAdmin, (req, res) => {
   io.to(`admin:${session.slug}`).emit('admin:complaint:updated', updatedAdmin);
 
   return res.json({ complaint: updatedAdmin });
+});
+
+app.delete('/api/admin/complaints/:id', requireAdmin, (req, res) => {
+  const complaintId = Number(req.params.id);
+  const existing = getAdminComplaintById(complaintId);
+  if (!existing) {
+    return res.status(404).json({ error: 'Saran tidak ditemukan.' });
+  }
+
+  const session = getSessionById(existing.session_id);
+  db.prepare('DELETE FROM complaints WHERE id = ?').run(complaintId);
+
+  if (session) {
+    io.to(`display:${session.slug}`).emit('display:complaint:removed', {
+      id: complaintId,
+    });
+    if (existing.is_highlighted) {
+      io.to(`display:${session.slug}`).emit('display:complaint:highlighted', {
+        complaint: null,
+      });
+    }
+    io.to(`admin:${session.slug}`).emit('admin:complaint:deleted', {
+      id: complaintId,
+      session_id: session.id,
+    });
+  }
+
+  return res.json({ ok: true, id: complaintId });
 });
 
 app.get('/api/admin/sessions/:id/export.csv', requireAdmin, (req, res) => {

@@ -91,6 +91,9 @@
             <a id="exportCsvLink" href="#" class="btn btn-secondary btn-sm">
               Export CSV
             </a>
+            <button type="button" id="deleteSessionBtn" class="btn btn-danger btn-sm">
+              Hapus Sesi
+            </button>
           </div>
         </header>
 
@@ -232,6 +235,21 @@
           <button type="submit" class="btn btn-primary">Simpan</button>
         </div>
       </form>
+    </div>
+  </dialog>
+
+  <!-- DIALOG KONFIRMASI HAPUS -->
+  <dialog id="confirmDeleteModal" class="app-dialog" aria-label="Konfirmasi hapus">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="confirmDeleteTitle">Konfirmasi Hapus</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="confirmDeleteModal">Tutup</button>
+      </div>
+      <p id="confirmDeleteText" style="margin: 0 0 18px; color: var(--ink-secondary); line-height: 1.5; font-size: 0.92rem;"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="confirmDeleteModal">Batal</button>
+        <button type="button" id="confirmDeleteBtn" class="btn btn-danger">Hapus Permanen</button>
+      </div>
     </div>
   </dialog>
 

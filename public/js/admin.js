@@ -20,6 +20,7 @@
   const openFormLink = document.getElementById('openFormLink');
   const downloadQrLink = document.getElementById('downloadQrLink');
   const exportCsvLink = document.getElementById('exportCsvLink');
+  const deleteSessionBtn = document.getElementById('deleteSessionBtn');
   const qrInlineBox = document.getElementById('qrInlineBox');
   const baseUrlInput = document.getElementById('baseUrlInput');
   const applyBaseUrlBtn = document.getElementById('applyBaseUrlBtn');
@@ -55,6 +56,11 @@
   const newPassword = document.getElementById('newPassword');
   const passwordError = document.getElementById('passwordError');
 
+  const confirmDeleteModal = document.getElementById('confirmDeleteModal');
+  const confirmDeleteTitle = document.getElementById('confirmDeleteTitle');
+  const confirmDeleteText = document.getElementById('confirmDeleteText');
+  const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+
   const toastEl = document.getElementById('toast');
 
   let socket = null;
@@ -64,6 +70,7 @@
   let baseUrl = '';
   let availableLanUrls = [];
   let toastTimer = null;
+  let pendingDeleteAction = null;
 
   function showToast(message) {
     toastEl.textContent = message;
@@ -172,6 +179,13 @@
       if (updated.id === activeSessionId) {
         renderActiveSessionHeader(getActiveSession());
       }
+    });
+
+    socket.on('admin:complaint:deleted', ({ id, session_id }) => {
+      if (session_id !== activeSessionId) return;
+      complaints = complaints.filter((c) => c.id !== id);
+      renderComplaints();
+      updateSessionCountsLocal();
     });
   }
 
@@ -480,6 +494,13 @@
         screenActions.appendChild(rejectBtn);
       }
 
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-danger btn-sm';
+      deleteBtn.textContent = 'Hapus';
+      deleteBtn.addEventListener('click', () => confirmDeleteComplaint(item));
+      screenActions.appendChild(deleteBtn);
+
       const followupWrap = document.createElement('div');
       followupWrap.className = 'ac-followup';
 
@@ -570,6 +591,61 @@
       showToast(err.message);
     }
   }
+
+  function openConfirmDelete({ title, message, onConfirm }) {
+    confirmDeleteTitle.textContent = title;
+    confirmDeleteText.textContent = message;
+    pendingDeleteAction = onConfirm;
+    confirmDeleteBtn.disabled = false;
+    confirmDeleteBtn.textContent = 'Hapus Permanen';
+    confirmDeleteModal.showModal();
+  }
+
+  function confirmDeleteComplaint(item) {
+    const preview =
+      item.content.length > 70 ? `${item.content.slice(0, 70)}…` : item.content;
+    openConfirmDelete({
+      title: 'Hapus Saran Ini?',
+      message: `Saran dari ${item.reporter_name} ("${preview}") akan dihapus permanen dari database dan langsung hilang dari layar.`,
+      onConfirm: async () => {
+        await api(`/api/admin/complaints/${item.id}`, { method: 'DELETE' });
+        complaints = complaints.filter((c) => c.id !== item.id);
+        renderComplaints();
+        updateSessionCountsLocal();
+        showToast('Saran berhasil dihapus.');
+      },
+    });
+  }
+
+  deleteSessionBtn.addEventListener('click', () => {
+    const s = getActiveSession();
+    if (!s) return;
+    openConfirmDelete({
+      title: `Hapus Sesi "${s.title}"?`,
+      message: `Seluruh saran (${s.total_complaints} data) di dalam sesi ini akan ikut terhapus permanen dan tidak bisa dikembalikan.`,
+      onConfirm: async () => {
+        await api(`/api/admin/sessions/${s.id}`, { method: 'DELETE' });
+        showToast(`Sesi "${s.title}" berhasil dihapus.`);
+        activeSessionId = null;
+        await loadSessions();
+      },
+    });
+  });
+
+  confirmDeleteBtn.addEventListener('click', async () => {
+    if (!pendingDeleteAction) return;
+    confirmDeleteBtn.disabled = true;
+    confirmDeleteBtn.textContent = 'Menghapus…';
+    try {
+      await pendingDeleteAction();
+      confirmDeleteModal.close();
+      pendingDeleteAction = null;
+    } catch (err) {
+      showToast(err.message);
+      confirmDeleteBtn.disabled = false;
+      confirmDeleteBtn.textContent = 'Hapus Permanen';
+    }
+  });
 
   async function copyFormLink() {
     const text = activeFormUrl.textContent;
@@ -693,7 +769,7 @@
     });
   });
 
-  [newSessionModal, passwordModal].forEach((dlg) => {
+  [newSessionModal, passwordModal, confirmDeleteModal].forEach((dlg) => {
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) dlg.close();
     });
