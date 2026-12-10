@@ -4,6 +4,7 @@
 
   const htmlEl = document.documentElement;
   const sessionTitle = document.getElementById('sessionTitle');
+  const qrQuestionPrompt = document.getElementById('qrQuestionPrompt');
   const qrBigFrame = document.getElementById('qrBigFrame');
   const qrUrlBar = document.getElementById('qrUrlBar');
   const qrCountPill = document.getElementById('qrCountPill');
@@ -16,6 +17,7 @@
   openLiveBtn.href = `/display/${encodeURIComponent(slug)}`;
 
   let count = 0;
+  let activeQuestionId = null;
   let activeBaseUrl = localStorage.getItem('suararapat_base_url') || '';
 
   const savedTheme = localStorage.getItem('suararapat_display_theme') || 'dark';
@@ -44,6 +46,12 @@
     const data = await res.json();
     document.title = `QR · ${data.session.title}`;
     sessionTitle.textContent = data.session.title;
+    activeQuestionId = data.session.active_question_id ?? null;
+    if (qrQuestionPrompt) {
+      const prompt = data.session.active_question_prompt || '';
+      qrQuestionPrompt.textContent = prompt;
+      qrQuestionPrompt.classList.toggle('hidden', !prompt);
+    }
     qrBigFrame.innerHTML = data.qrSvg;
     qrUrlBar.textContent = data.formUrl;
     updateCount((data.complaints || []).length);
@@ -97,11 +105,16 @@
 
   const socket = io();
   socket.on('connect', () => socket.emit('join:display', slug));
-  socket.on('display:complaint:new', () => updateCount(count + 1));
-  socket.on('display:complaint:removed', () => updateCount(count - 1));
+  socket.on('display:complaint:new', (item) => {
+    if ((item.question_id ?? null) === activeQuestionId) {
+      updateCount(count + 1);
+    }
+  });
+  socket.on('display:complaint:removed', () => loadSession(activeBaseUrl));
   socket.on('display:session:updated', (s) => {
     sessionTitle.textContent = s.title;
   });
+  socket.on('session:question:changed', () => loadSession(activeBaseUrl));
 
   loadSession(activeBaseUrl);
 })();

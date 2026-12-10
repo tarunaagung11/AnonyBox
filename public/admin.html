@@ -131,6 +131,26 @@
           </div>
         </section>
 
+        <section class="questions-panel" aria-label="Kelola pertanyaan sesi">
+          <form id="newQuestionForm" class="question-launch-row">
+            <label for="newQuestionInput" class="sr-only">Tulis pertanyaan baru</label>
+            <input
+              id="newQuestionInput"
+              type="text"
+              class="input"
+              placeholder="Masukkan pertanyaan baru untuk peserta (otomatis tampil di HP &amp; pisahkan jawaban lama)…"
+              maxlength="300"
+              required
+            />
+            <button type="submit" id="launchQuestionBtn" class="btn btn-primary">
+              Tampilkan Pertanyaan
+            </button>
+          </form>
+
+          <div id="activeQuestionStatusBar" class="active-question-status"></div>
+          <div id="questionTabsBar" class="question-tabs-bar" role="tablist" aria-label="Filter dan pilih pertanyaan"></div>
+        </section>
+
         <section class="toolbar-panel" aria-label="Kontrol sesi dan ringkasan">
           <div class="control-bar">
             <div class="toggle-group">

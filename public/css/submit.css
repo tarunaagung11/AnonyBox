@@ -61,7 +61,7 @@ body {
   font-size: 0.86rem;
   font-weight: 500;
   line-height: 1.4;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .privacy-assurance svg {
@@ -69,6 +69,25 @@ body {
   width: 18px;
   height: 18px;
   color: var(--accent);
+}
+
+.active-question-box {
+  padding: 15px 16px;
+  border-radius: var(--radius-md);
+  background: #0c2217;
+  border: 1px solid #1f4d36;
+  color: #f2f8f4;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.active-question-text {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .form-stack {

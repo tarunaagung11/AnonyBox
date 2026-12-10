@@ -25,11 +25,20 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS session_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    prompt TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+  );
+
   -- Tabel publik: HANYA menyimpan data yang aman tampil di layar proyektor.
   -- Tidak pernah menyimpan nama atau divisi pelapor.
   CREATE TABLE IF NOT EXISTS complaints (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL,
+    question_id INTEGER REFERENCES session_questions(id) ON DELETE SET NULL,
     category TEXT NOT NULL DEFAULT 'Umum',
     content TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('published', 'pending', 'hidden')),
@@ -51,6 +60,33 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_complaints_session_status
     ON complaints(session_id, status, created_at DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_session_questions_session
+    ON session_questions(session_id, id ASC);
+`);
+
+// Migrasi aman untuk database lama yang belum memiliki kolom active_question_id / question_id
+function ensureColumn(tableName, columnName, columnDefSql) {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+  if (!cols.some((c) => c.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefSql}`);
+  }
+}
+
+ensureColumn(
+  'sessions',
+  'active_question_id',
+  'INTEGER REFERENCES session_questions(id) ON DELETE SET NULL'
+);
+ensureColumn(
+  'complaints',
+  'question_id',
+  'INTEGER REFERENCES session_questions(id) ON DELETE SET NULL'
+);
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_complaints_session_question
+    ON complaints(session_id, question_id, status, id DESC);
 `);
 
 // Seed akun admin awal jika belum ada
@@ -74,8 +110,12 @@ if (!existingSession) {
 function getSessionBySlug(slug) {
   return db
     .prepare(
-      `SELECT id, slug, title, description, is_open, auto_publish, created_at
-       FROM sessions WHERE slug = ?`
+      `SELECT
+         s.id, s.slug, s.title, s.description, s.is_open, s.auto_publish,
+         s.active_question_id, sq.prompt AS active_question_prompt, s.created_at
+       FROM sessions s
+       LEFT JOIN session_questions sq ON sq.id = s.active_question_id
+       WHERE s.slug = ?`
     )
     .get(slug);
 }
@@ -83,8 +123,12 @@ function getSessionBySlug(slug) {
 function getSessionById(id) {
   return db
     .prepare(
-      `SELECT id, slug, title, description, is_open, auto_publish, created_at
-       FROM sessions WHERE id = ?`
+      `SELECT
+         s.id, s.slug, s.title, s.description, s.is_open, s.auto_publish,
+         s.active_question_id, sq.prompt AS active_question_prompt, s.created_at
+       FROM sessions s
+       LEFT JOIN session_questions sq ON sq.id = s.active_question_id
+       WHERE s.id = ?`
     )
     .get(id);
 }
@@ -93,12 +137,14 @@ function listSessionsWithCounts() {
   return db
     .prepare(
       `SELECT
-         s.id, s.slug, s.title, s.description, s.is_open, s.auto_publish, s.created_at,
+         s.id, s.slug, s.title, s.description, s.is_open, s.auto_publish,
+         s.active_question_id, sq.prompt AS active_question_prompt, s.created_at,
          COUNT(c.id) AS total_complaints,
          SUM(CASE WHEN c.status = 'published' THEN 1 ELSE 0 END) AS published_count,
          SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
          SUM(CASE WHEN c.status = 'hidden' THEN 1 ELSE 0 END) AS hidden_count
        FROM sessions s
+       LEFT JOIN session_questions sq ON sq.id = s.active_question_id
        LEFT JOIN complaints c ON c.session_id = s.id
        GROUP BY s.id
        ORDER BY s.id DESC`
@@ -106,37 +152,101 @@ function listSessionsWithCounts() {
     .all();
 }
 
-// Query PUBLIK: hanya kolom aman dari tabel complaints (tanpa join identitas)
-function listPublicComplaints(sessionId) {
-  return db
+function listSessionQuestions(sessionId) {
+  const rows = db
     .prepare(
-      `SELECT id, session_id, category, content, status, is_highlighted, created_at
-       FROM complaints
-       WHERE session_id = ? AND status = 'published'
-       ORDER BY id DESC`
+      `SELECT
+         q.id, q.session_id, q.prompt, q.created_at,
+         COUNT(c.id) AS total_count,
+         SUM(CASE WHEN c.status = 'published' THEN 1 ELSE 0 END) AS published_count
+       FROM session_questions q
+       LEFT JOIN complaints c ON c.question_id = q.id
+       WHERE q.session_id = ?
+       GROUP BY q.id
+       ORDER BY q.id ASC`
     )
     .all(sessionId);
+
+  return rows.map((r, index) => ({
+    id: r.id,
+    session_id: r.session_id,
+    order_number: index + 1,
+    prompt: r.prompt,
+    created_at: r.created_at,
+    total_count: Number(r.total_count || 0),
+    published_count: Number(r.published_count || 0),
+  }));
+}
+
+function getQuestionById(questionId) {
+  return db
+    .prepare(
+      `SELECT id, session_id, prompt, created_at
+       FROM session_questions
+       WHERE id = ?`
+    )
+    .get(questionId);
+}
+
+// Query PUBLIK: hanya kolom aman dari tabel complaints (tanpa join identitas).
+// scopeQuestionId:
+//   - number: hanya jawaban untuk pertanyaan tersebut
+//   - null: hanya masukan umum (tanpa pertanyaan)
+//   - 'all': seluruh jawaban published dalam sesi ini
+function listPublicComplaints(sessionId, scopeQuestionId = 'all') {
+  if (scopeQuestionId === 'all') {
+    return db
+      .prepare(
+        `SELECT id, session_id, question_id, category, content, status, is_highlighted, created_at
+         FROM complaints
+         WHERE session_id = ? AND status = 'published'
+         ORDER BY id DESC`
+      )
+      .all(sessionId);
+  }
+
+  if (scopeQuestionId === null) {
+    return db
+      .prepare(
+        `SELECT id, session_id, question_id, category, content, status, is_highlighted, created_at
+         FROM complaints
+         WHERE session_id = ? AND question_id IS NULL AND status = 'published'
+         ORDER BY id DESC`
+      )
+      .all(sessionId);
+  }
+
+  return db
+    .prepare(
+      `SELECT id, session_id, question_id, category, content, status, is_highlighted, created_at
+       FROM complaints
+       WHERE session_id = ? AND question_id = ? AND status = 'published'
+       ORDER BY id DESC`
+    )
+    .all(sessionId, Number(scopeQuestionId));
 }
 
 function getPublicComplaintById(complaintId) {
   return db
     .prepare(
-      `SELECT id, session_id, category, content, status, is_highlighted, created_at
+      `SELECT id, session_id, question_id, category, content, status, is_highlighted, created_at
        FROM complaints
        WHERE id = ?`
     )
     .get(complaintId);
 }
 
-// Query INTERNAL ADMIN: menggabungkan keluhan + identitas pelapor & tindak lanjut
+// Query INTERNAL ADMIN: menggabungkan keluhan + pertanyaan + identitas pelapor & tindak lanjut
 function listAdminComplaints(sessionId) {
   return db
     .prepare(
       `SELECT
-         c.id, c.session_id, c.category, c.content, c.status, c.is_highlighted, c.created_at,
+         c.id, c.session_id, c.question_id, sq.prompt AS question_prompt,
+         c.category, c.content, c.status, c.is_highlighted, c.created_at,
          ci.reporter_name, ci.department, ci.followup_status, ci.internal_notes, ci.updated_at
        FROM complaints c
        INNER JOIN complaint_identities ci ON ci.complaint_id = c.id
+       LEFT JOIN session_questions sq ON sq.id = c.question_id
        WHERE c.session_id = ?
        ORDER BY c.id DESC`
     )
@@ -147,25 +257,35 @@ function getAdminComplaintById(complaintId) {
   return db
     .prepare(
       `SELECT
-         c.id, c.session_id, c.category, c.content, c.status, c.is_highlighted, c.created_at,
+         c.id, c.session_id, c.question_id, sq.prompt AS question_prompt,
+         c.category, c.content, c.status, c.is_highlighted, c.created_at,
          ci.reporter_name, ci.department, ci.followup_status, ci.internal_notes, ci.updated_at
        FROM complaints c
        INNER JOIN complaint_identities ci ON ci.complaint_id = c.id
+       LEFT JOIN session_questions sq ON sq.id = c.question_id
        WHERE c.id = ?`
     )
     .get(complaintId);
 }
 
 // Transaksi atomik untuk menyimpan keluhan publik & identitas internal secara terpisah
-function createComplaint({ sessionId, category, content, status, reporterName, department }) {
+function createComplaint({
+  sessionId,
+  questionId = null,
+  category,
+  content,
+  status,
+  reporterName,
+  department,
+}) {
   db.exec('BEGIN');
   try {
     const info = db
       .prepare(
-        `INSERT INTO complaints (session_id, category, content, status)
-         VALUES (?, ?, ?, ?)`
+        `INSERT INTO complaints (session_id, question_id, category, content, status)
+         VALUES (?, ?, ?, ?, ?)`
       )
-      .run(sessionId, category, content, status);
+      .run(sessionId, questionId ?? null, category, content, status);
 
     const complaintId = Number(info.lastInsertRowid);
 
@@ -209,6 +329,8 @@ module.exports = {
   getSessionBySlug,
   getSessionById,
   listSessionsWithCounts,
+  listSessionQuestions,
+  getQuestionById,
   listPublicComplaints,
   getPublicComplaintById,
   listAdminComplaints,

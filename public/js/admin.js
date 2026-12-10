@@ -25,6 +25,11 @@
   const baseUrlInput = document.getElementById('baseUrlInput');
   const applyBaseUrlBtn = document.getElementById('applyBaseUrlBtn');
   const lanChips = document.getElementById('lanChips');
+  const newQuestionForm = document.getElementById('newQuestionForm');
+  const newQuestionInput = document.getElementById('newQuestionInput');
+  const launchQuestionBtn = document.getElementById('launchQuestionBtn');
+  const activeQuestionStatusBar = document.getElementById('activeQuestionStatusBar');
+  const questionTabsBar = document.getElementById('questionTabsBar');
   const toggleOpen = document.getElementById('toggleOpen');
   const toggleOpenLabel = document.getElementById('toggleOpenLabel');
   const toggleAutoPublish = document.getElementById('toggleAutoPublish');
@@ -66,6 +71,9 @@
   let socket = null;
   let sessions = [];
   let activeSessionId = null;
+  let questions = [];
+  // 'general' | 'all' | number (question.id)
+  let selectedQuestionFilter = 'general';
   let complaints = [];
   let baseUrl = '';
   let availableLanUrls = [];
@@ -144,9 +152,10 @@
       if (record.session_id !== activeSessionId) return;
       if (!complaints.some((c) => c.id === record.id)) {
         complaints.unshift(record);
+        renderQuestionControls();
         renderComplaints();
         updateSessionCountsLocal();
-        showToast(`Masukan baru dari ${record.reporter_name}`);
+        showToast(`Jawaban baru dari ${record.reporter_name}`);
       }
     });
 
@@ -158,6 +167,7 @@
       } else {
         complaints.unshift(record);
       }
+      renderQuestionControls();
       renderComplaints();
       updateSessionCountsLocal();
     });
@@ -184,8 +194,20 @@
     socket.on('admin:complaint:deleted', ({ id, session_id }) => {
       if (session_id !== activeSessionId) return;
       complaints = complaints.filter((c) => c.id !== id);
+      renderQuestionControls();
       renderComplaints();
       updateSessionCountsLocal();
+    });
+
+    socket.on('admin:questions:updated', ({ session, questions: updatedQuestions }) => {
+      if (!session || session.id !== activeSessionId) return;
+      sessions = sessions.map((s) => (s.id === session.id ? { ...s, ...session } : s));
+      questions = updatedQuestions || [];
+      selectedQuestionFilter = session.active_question_id
+        ? session.active_question_id
+        : 'general';
+      renderQuestionControls();
+      renderComplaints();
     });
   }
 
@@ -353,8 +375,16 @@
       sessions = sessions.map((s) =>
         s.id === updatedSession.id ? { ...s, ...updatedSession } : s
       );
+      questions = data.questions || [];
       complaints = data.complaints || [];
+      // Default fokus ke pertanyaan yang sedang aktif agar jawaban lama terpisah rapi
+      selectedQuestionFilter = updatedSession.active_question_id
+        ? updatedSession.active_question_id
+        : questions.length > 0
+        ? 'all'
+        : 'general';
       renderActiveSessionHeader(getActiveSession());
+      renderQuestionControls();
       renderComplaints();
       updateSessionCountsLocal();
 
@@ -366,19 +396,221 @@
     }
   }
 
+  function getQuestionOrderLabel(questionId, fallbackPrompt = '') {
+    if (!questionId) return 'Masukan Umum';
+    const found = questions.find((q) => q.id === questionId);
+    if (found) return `P${found.order_number}: ${found.prompt}`;
+    return fallbackPrompt || `Pertanyaan #${questionId}`;
+  }
+
+  function getQuestionShortTag(questionId) {
+    if (!questionId) return 'Masukan Umum';
+    const found = questions.find((q) => q.id === questionId);
+    return found ? `P${found.order_number}` : `P#${questionId}`;
+  }
+
+  function renderQuestionControls() {
+    const session = getActiveSession();
+    if (!session) return;
+
+    const activeQId = session.active_question_id ?? null;
+    const activeQ = activeQId ? questions.find((q) => q.id === activeQId) : null;
+
+    // Status bar pertanyaan yang sedang tampil di HP peserta & layar proyektor
+    activeQuestionStatusBar.innerHTML = '';
+    const statusText = document.createElement('div');
+    if (activeQ) {
+      const strong = document.createElement('strong');
+      strong.textContent = `P${activeQ.order_number}: ${activeQ.prompt}`;
+      statusText.append('Sedang tampil ke peserta: ', strong);
+    } else {
+      const strong = document.createElement('strong');
+      strong.textContent = 'Masukan Umum (Tanpa Pertanyaan Khusus)';
+      statusText.append('Mode aktif di HP peserta: ', strong);
+    }
+
+    const statusActions = document.createElement('div');
+    statusActions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+
+    // Jika sedang melihat tab pertanyaan yang belum aktif di layar, tampilkan tombol Aktifkan
+    if (
+      typeof selectedQuestionFilter === 'number' &&
+      selectedQuestionFilter !== activeQId
+    ) {
+      const targetQ = questions.find((q) => q.id === selectedQuestionFilter);
+      if (targetQ) {
+        const actBtn = document.createElement('button');
+        actBtn.type = 'button';
+        actBtn.className = 'btn btn-primary btn-sm';
+        actBtn.textContent = `Tampilkan P${targetQ.order_number} ke Peserta`;
+        actBtn.addEventListener('click', () => setActiveQuestion(targetQ.id));
+        statusActions.appendChild(actBtn);
+      }
+    }
+
+    if (activeQId !== null) {
+      const clearQBtn = document.createElement('button');
+      clearQBtn.type = 'button';
+      clearQBtn.className = 'btn btn-secondary btn-sm';
+      clearQBtn.textContent = 'Kembali ke Masukan Umum';
+      clearQBtn.addEventListener('click', () => setActiveQuestion(null));
+      statusActions.appendChild(clearQBtn);
+    }
+
+    if (typeof selectedQuestionFilter === 'number') {
+      const targetQ = questions.find((q) => q.id === selectedQuestionFilter);
+      if (targetQ) {
+        const delQBtn = document.createElement('button');
+        delQBtn.type = 'button';
+        delQBtn.className = 'btn btn-danger btn-sm';
+        delQBtn.textContent = `Hapus P${targetQ.order_number}`;
+        delQBtn.addEventListener('click', () => confirmDeleteQuestion(targetQ));
+        statusActions.appendChild(delQBtn);
+      }
+    }
+
+    activeQuestionStatusBar.append(statusText, statusActions);
+
+    // Render tab pemisah per pertanyaan
+    questionTabsBar.innerHTML = '';
+
+    const generalCount = complaints.filter((c) => !c.question_id).length;
+
+    const makeTab = ({ key, label, count, isLive }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `q-tab-chip${selectedQuestionFilter === key ? ' is-selected' : ''}`;
+      if (isLive) {
+        const liveTag = document.createElement('span');
+        liveTag.className = 'q-live-tag';
+        liveTag.textContent = 'Live';
+        btn.appendChild(liveTag);
+      }
+      const lbl = document.createElement('span');
+      lbl.textContent = label;
+      const cnt = document.createElement('span');
+      cnt.className = 'q-tab-count';
+      cnt.textContent = String(count);
+      btn.append(lbl, cnt);
+      btn.addEventListener('click', () => {
+        selectedQuestionFilter = key;
+        renderQuestionControls();
+        renderComplaints();
+      });
+      return btn;
+    };
+
+    for (const q of questions) {
+      const count = complaints.filter((c) => c.question_id === q.id).length;
+      const shortPrompt = q.prompt.length > 36 ? `${q.prompt.slice(0, 36)}…` : q.prompt;
+      questionTabsBar.appendChild(
+        makeTab({
+          key: q.id,
+          label: `P${q.order_number}: ${shortPrompt}`,
+          count,
+          isLive: activeQId === q.id,
+        })
+      );
+    }
+
+    questionTabsBar.appendChild(
+      makeTab({
+        key: 'general',
+        label: 'Masukan Umum',
+        count: generalCount,
+        isLive: activeQId === null && questions.length > 0,
+      })
+    );
+
+    if (questions.length > 0) {
+      questionTabsBar.appendChild(
+        makeTab({
+          key: 'all',
+          label: 'Semua (Dipisah per Pertanyaan)',
+          count: complaints.length,
+          isLive: false,
+        })
+      );
+    }
+  }
+
+  async function setActiveQuestion(questionId) {
+    const s = getActiveSession();
+    if (!s) return;
+    try {
+      const data = await api(`/api/admin/sessions/${s.id}/active-question`, {
+        method: 'PATCH',
+        body: JSON.stringify({ question_id: questionId }),
+      });
+      sessions = sessions.map((item) =>
+        item.id === s.id ? { ...item, ...data.session } : item
+      );
+      questions = data.questions || questions;
+      selectedQuestionFilter = questionId ?? 'general';
+      renderQuestionControls();
+      renderComplaints();
+      showToast(
+        questionId
+          ? 'Pertanyaan ditampilkan ke HP peserta & jawaban lama di-hide di layar.'
+          : 'Kembali ke mode Masukan Umum.'
+      );
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function confirmDeleteQuestion(q) {
+    const answerCount = complaints.filter((c) => c.question_id === q.id).length;
+    openConfirmDelete({
+      title: `Hapus P${q.order_number}?`,
+      message: `Pertanyaan "${q.prompt}" beserta ${answerCount} jawaban di dalamnya akan dihapus permanen.`,
+      onConfirm: async () => {
+        const data = await api(`/api/admin/questions/${q.id}?deleteAnswers=1`, {
+          method: 'DELETE',
+        });
+        complaints = complaints.filter((c) => c.question_id !== q.id);
+        if (data.session) {
+          sessions = sessions.map((item) =>
+            item.id === data.session.id ? { ...item, ...data.session } : item
+          );
+        }
+        questions = data.questions || questions.filter((item) => item.id !== q.id);
+        const s = getActiveSession();
+        selectedQuestionFilter = s?.active_question_id
+          ? s.active_question_id
+          : questions.length > 0
+          ? 'all'
+          : 'general';
+        renderQuestionControls();
+        renderComplaints();
+        updateSessionCountsLocal();
+        showToast(`Pertanyaan P${q.order_number} dihapus.`);
+      },
+    });
+  }
+
+  function getScopedComplaintsForKpi() {
+    if (selectedQuestionFilter === 'all') return complaints;
+    if (selectedQuestionFilter === 'general') {
+      return complaints.filter((c) => !c.question_id);
+    }
+    return complaints.filter((c) => c.question_id === selectedQuestionFilter);
+  }
+
   function updateKpis() {
-    kpiTotal.textContent = String(complaints.length);
+    const scoped = getScopedComplaintsForKpi();
+    kpiTotal.textContent = String(scoped.length);
     kpiPublished.textContent = String(
-      complaints.filter((c) => c.status === 'published').length
+      scoped.filter((c) => c.status === 'published').length
     );
     kpiPending.textContent = String(
-      complaints.filter((c) => c.status === 'pending').length
+      scoped.filter((c) => c.status === 'pending').length
     );
     kpiHidden.textContent = String(
-      complaints.filter((c) => c.status === 'hidden').length
+      scoped.filter((c) => c.status === 'hidden').length
     );
     kpiResolved.textContent = String(
-      complaints.filter((c) => c.followup_status === 'selesai').length
+      scoped.filter((c) => c.followup_status === 'selesai').length
     );
   }
 
@@ -388,10 +620,18 @@
     const followupVal = filterFollowup.value;
 
     return complaints.filter((c) => {
+      if (selectedQuestionFilter === 'general' && c.question_id) return false;
+      if (
+        typeof selectedQuestionFilter === 'number' &&
+        c.question_id !== selectedQuestionFilter
+      ) {
+        return false;
+      }
       if (screenVal !== 'all' && c.status !== screenVal) return false;
       if (followupVal !== 'all' && c.followup_status !== followupVal) return false;
       if (q) {
-        const hay = `${c.content} ${c.reporter_name} ${c.department} ${c.internal_notes}`.toLowerCase();
+        const qTitle = getQuestionOrderLabel(c.question_id, c.question_prompt);
+        const hay = `${c.content} ${c.reporter_name} ${c.department} ${c.internal_notes} ${qTitle}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -412,15 +652,52 @@
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent =
-        complaints.length === 0
-          ? 'Belum ada masukan pada sesi ini. Klik "Tampilkan QR" atau "Buka Layar Proyektor" agar peserta bisa scan.'
-          : 'Tidak ada masukan yang cocok dengan filter.';
+      if (typeof selectedQuestionFilter === 'number') {
+        empty.textContent =
+          'Belum ada jawaban untuk pertanyaan ini. Pertanyaan sudah tampil di HP peserta dan menunggu jawaban masuk.';
+      } else {
+        empty.textContent =
+          complaints.length === 0
+            ? 'Belum ada masukan pada sesi ini. Peserta bisa langsung scan QR Code di atas atau di layar proyektor.'
+            : 'Tidak ada jawaban/masukan yang cocok dengan filter.';
+      }
       complaintListEl.appendChild(empty);
       return;
     }
 
-    for (const item of items) {
+    // Jika tab "Semua" dipilih, urutkan dan kelompokkan per pertanyaan agar mudah diidentifikasi
+    let orderedItems = items;
+    if (selectedQuestionFilter === 'all' && questions.length > 0) {
+      const groupOrder = new Map();
+      // Pertanyaan terbaru di paling atas, lalu Masukan Umum di bawah
+      [...questions].reverse().forEach((q, idx) => groupOrder.set(q.id, idx));
+      groupOrder.set(null, questions.length);
+      orderedItems = [...items].sort((a, b) => {
+        const ga = groupOrder.get(a.question_id ?? null) ?? 9999;
+        const gb = groupOrder.get(b.question_id ?? null) ?? 9999;
+        if (ga !== gb) return ga - gb;
+        return b.id - a.id;
+      });
+    }
+
+    let lastRenderedGroupKey = Symbol('init');
+
+    for (const item of orderedItems) {
+      const itemGroupKey = item.question_id ?? null;
+      if (selectedQuestionFilter === 'all' && questions.length > 0 && itemGroupKey !== lastRenderedGroupKey) {
+        lastRenderedGroupKey = itemGroupKey;
+        const groupHeader = document.createElement('div');
+        groupHeader.className = 'question-group-header';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = getQuestionOrderLabel(item.question_id, item.question_prompt);
+        const groupCount = orderedItems.filter((x) => (x.question_id ?? null) === itemGroupKey).length;
+        const countBadge = document.createElement('span');
+        countBadge.className = 'badge badge-accent';
+        countBadge.textContent = `${groupCount} jawaban`;
+        groupHeader.append(titleSpan, countBadge);
+        complaintListEl.appendChild(groupHeader);
+      }
+
       const card = document.createElement('article');
       card.className = `admin-complaint-card${
         item.status === 'pending' ? ' is-pending' : ''
@@ -445,6 +722,14 @@
       statusEl.textContent = sInfo.text;
 
       badges.append(idPill, statusEl);
+
+      if (questions.length > 0) {
+        const qBadge = document.createElement('span');
+        qBadge.className = 'badge badge-neutral';
+        qBadge.title = getQuestionOrderLabel(item.question_id, item.question_prompt);
+        qBadge.textContent = getQuestionShortTag(item.question_id);
+        badges.appendChild(qBadge);
+      }
 
       if (item.is_highlighted) {
         const spotBadge = document.createElement('span');
@@ -622,6 +907,7 @@
       onConfirm: async () => {
         await api(`/api/admin/complaints/${item.id}`, { method: 'DELETE' });
         complaints = complaints.filter((c) => c.id !== item.id);
+        renderQuestionControls();
         renderComplaints();
         updateSessionCountsLocal();
         showToast('Saran berhasil dihapus.');
@@ -768,6 +1054,48 @@
   });
 
   copyFormUrlBtn.addEventListener('click', copyFormLink);
+
+  newQuestionForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const s = getActiveSession();
+    if (!s) return;
+
+    const prompt = newQuestionInput.value.trim();
+    if (prompt.length < 3) {
+      showToast('Pertanyaan minimal 3 karakter.');
+      newQuestionInput.focus();
+      return;
+    }
+
+    launchQuestionBtn.disabled = true;
+    const prevLabel = launchQuestionBtn.textContent;
+    launchQuestionBtn.textContent = 'Menampilkan…';
+
+    try {
+      const data = await api(`/api/admin/sessions/${s.id}/questions`, {
+        method: 'POST',
+        body: JSON.stringify({ prompt, activate: true }),
+      });
+      newQuestionInput.value = '';
+      if (data.session) {
+        sessions = sessions.map((item) =>
+          item.id === s.id ? { ...item, ...data.session } : item
+        );
+      }
+      questions = data.questions || questions;
+      if (data.question?.id) {
+        selectedQuestionFilter = data.question.id;
+      }
+      renderQuestionControls();
+      renderComplaints();
+      showToast('Pertanyaan baru tampil di HP peserta & jawaban lama dipisahkan.');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      launchQuestionBtn.disabled = false;
+      launchQuestionBtn.textContent = prevLabel;
+    }
+  });
 
   [searchInput, filterScreenStatus, filterFollowup].forEach((el) => {
     el.addEventListener('input', renderComplaints);

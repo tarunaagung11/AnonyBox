@@ -188,6 +188,59 @@ html[data-theme='light'] .live-indicator.offline {
   color: var(--d-accent);
 }
 
+.ctrl-select {
+  max-width: 240px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--d-border);
+  background: var(--d-surface-elevated);
+  color: var(--d-ink);
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ctrl-select:hover,
+.ctrl-select:focus {
+  outline: none;
+  border-color: var(--d-accent-border);
+}
+
+/* Active Question Banner inside Stage */
+.question-stage-banner {
+  position: relative;
+  z-index: 35;
+  margin: 16px 20px 0;
+  padding: 14px 20px;
+  border-radius: 14px;
+  background: var(--d-surface);
+  border: 1.5px solid var(--d-accent-border);
+  box-shadow: var(--d-card-shadow);
+}
+
+.feed-pane.mode-grid .question-stage-banner {
+  margin: 0 0 20px;
+}
+
+.question-stage-prompt {
+  margin: 0;
+  font-size: clamp(1.08rem, 1.45vw, 1.42rem);
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--d-ink);
+  letter-spacing: -0.015em;
+}
+
+.feed-pane.mode-float {
+  display: flex;
+  flex-direction: column;
+}
+
+.feed-pane.mode-float .feed-stage {
+  flex: 1;
+  min-height: 0;
+}
+
 /* Main Stage */
 .display-body {
   flex: 1;

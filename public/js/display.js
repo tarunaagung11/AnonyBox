@@ -9,6 +9,9 @@
   const complaintCount = document.getElementById('complaintCount');
   const displayBody = document.getElementById('displayBody');
   const feedPane = document.getElementById('feedPane');
+  const questionStageBanner = document.getElementById('questionStageBanner');
+  const questionStagePrompt = document.getElementById('questionStagePrompt');
+  const questionScopeSelect = document.getElementById('questionScopeSelect');
   const emptyBoard = document.getElementById('emptyBoard');
   const feedStage = document.getElementById('feedStage');
   const stageHint = document.getElementById('stageHint');
@@ -33,6 +36,11 @@
 
   if (qrFullLink) qrFullLink.href = `/qr/${encodeURIComponent(slug)}`;
 
+  let currentSession = null;
+  let sessionQuestions = [];
+  let generalPublishedCount = 0;
+  // 'active' = selalu ikuti pertanyaan aktif sesi; 'general' = masukan umum; 'all' = semua; angka = id pertanyaan tertentu
+  let selectedScope = 'active';
   let complaints = [];
   let queuedComplaints = [];
   let isPaused = false;
@@ -76,12 +84,102 @@
     });
   }
 
+  function getEffectiveQuestionId() {
+    if (selectedScope === 'all') return 'all';
+    if (selectedScope === 'general') return null;
+    if (selectedScope === 'active') {
+      return currentSession?.active_question_id ?? null;
+    }
+    const parsed = Number(selectedScope);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+
+  function matchesCurrentScope(item) {
+    const eff = getEffectiveQuestionId();
+    if (eff === 'all') return true;
+    return (item.question_id ?? null) === eff;
+  }
+
+  function updateQuestionBanner() {
+    const eff = getEffectiveQuestionId();
+    let promptText = '';
+
+    if (eff && eff !== 'all') {
+      const q = sessionQuestions.find((item) => item.id === eff);
+      if (q) {
+        promptText = `P${q.order_number}. ${q.prompt}`;
+      } else if (
+        currentSession?.active_question_id === eff &&
+        currentSession?.active_question_prompt
+      ) {
+        promptText = currentSession.active_question_prompt;
+      }
+    }
+
+    const showBanner = Boolean(promptText);
+    questionStageBanner.classList.toggle('hidden', !showBanner);
+    questionStagePrompt.textContent = promptText;
+    requestAnimationFrame(() => physicsWall.measureStage());
+  }
+
+  function renderQuestionScopeSelect() {
+    if (!sessionQuestions || sessionQuestions.length === 0) {
+      questionScopeSelect.classList.add('hidden');
+      return;
+    }
+
+    questionScopeSelect.classList.remove('hidden');
+    questionScopeSelect.innerHTML = '';
+
+    const activeQ = sessionQuestions.find(
+      (q) => q.id === currentSession?.active_question_id
+    );
+    const activeOpt = document.createElement('option');
+    activeOpt.value = 'active';
+    activeOpt.textContent = activeQ
+      ? `Aktif: P${activeQ.order_number}`
+      : 'Aktif: Masukan Umum';
+    if (selectedScope === 'active') activeOpt.selected = true;
+    questionScopeSelect.appendChild(activeOpt);
+
+    for (const q of sessionQuestions) {
+      const opt = document.createElement('option');
+      opt.value = String(q.id);
+      const shortPrompt =
+        q.prompt.length > 34 ? `${q.prompt.slice(0, 34)}…` : q.prompt;
+      opt.textContent = `P${q.order_number}: ${shortPrompt}`;
+      if (String(selectedScope) === String(q.id)) opt.selected = true;
+      questionScopeSelect.appendChild(opt);
+    }
+
+    const genOpt = document.createElement('option');
+    genOpt.value = 'general';
+    genOpt.textContent = 'Masukan Umum';
+    if (selectedScope === 'general') genOpt.selected = true;
+    questionScopeSelect.appendChild(genOpt);
+
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'Semua Jawaban';
+    if (selectedScope === 'all') allOpt.selected = true;
+    questionScopeSelect.appendChild(allOpt);
+  }
+
   function updateCounts() {
-    complaintCount.textContent = `${complaints.length} masukan`;
+    const isQuestionView = typeof getEffectiveQuestionId() === 'number';
+    const unit = isQuestionView ? 'jawaban' : 'masukan';
+    complaintCount.textContent = `${complaints.length} ${unit}`;
     const hasItems = complaints.length > 0;
     emptyBoard.classList.toggle('hidden', hasItems);
     feedStage.classList.toggle('hidden', !hasItems);
     stageHint.classList.toggle('hidden', !hasItems);
+
+    const emptyHeading = emptyBoard.querySelector('h2');
+    if (emptyHeading && currentSession) {
+      emptyHeading.textContent = isQuestionView
+        ? 'Menunggu jawaban masuk'
+        : 'Menunggu masukan masuk';
+    }
   }
 
   function createCardElement(item, isNew = false) {
@@ -103,7 +201,6 @@
 
     card.append(content, timeEl);
 
-    // Click in grid mode & keyboard activation in both modes
     card.addEventListener('click', () => {
       if (viewMode === 'grid') showSpotlight(item);
     });
@@ -134,6 +231,8 @@
   }
 
   function addOrUpdateComplaint(item, isNew = true) {
+    if (!matchesCurrentScope(item)) return;
+
     const existingIndex = complaints.findIndex((c) => c.id === item.id);
     if (existingIndex !== -1) {
       complaints[existingIndex] = item;
@@ -184,7 +283,7 @@
     }
     pausedBanner.classList.remove('hidden');
     if (queuedComplaints.length > 0) {
-      pausedCountText.textContent = `Dijeda · ${queuedComplaints.length} masukan baru menunggu`;
+      pausedCountText.textContent = `Dijeda · ${queuedComplaints.length} jawaban baru menunggu`;
     } else {
       pausedCountText.textContent = 'Gerakan & pembaruan dijeda';
     }
@@ -206,15 +305,26 @@
   }
 
   function updateSessionBanner(session) {
+    currentSession = session;
     document.title = `${session.title} — Interactive Wall`;
     sessionTitle.textContent = session.title;
+    updateQuestionBanner();
   }
 
-  async function loadPublicSession(baseUrlOverride = '') {
-    const query = baseUrlOverride
-      ? `?baseUrl=${encodeURIComponent(baseUrlOverride)}`
-      : '';
-    const res = await fetch(`/api/sessions/${encodeURIComponent(slug)}/public${query}`);
+  async function loadPublicSession(baseUrlOverride = activeBaseUrl) {
+    const params = new URLSearchParams();
+    if (baseUrlOverride) params.set('baseUrl', baseUrlOverride);
+
+    if (selectedScope === 'all') {
+      params.set('questionId', 'all');
+    } else if (selectedScope === 'general') {
+      params.set('questionId', 'general');
+    } else if (selectedScope !== 'active') {
+      params.set('questionId', String(selectedScope));
+    }
+
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`/api/sessions/${encodeURIComponent(slug)}/public${qs}`);
     if (!res.ok) {
       sessionTitle.textContent = 'Sesi tidak ditemukan';
       emptyBoard.querySelector('h2').textContent = 'Sesi tidak ditemukan';
@@ -224,7 +334,11 @@
     }
 
     const data = await res.json();
+    sessionQuestions = data.questions || [];
+    generalPublishedCount = data.generalPublishedCount || 0;
     updateSessionBanner(data.session);
+    renderQuestionScopeSelect();
+
     qrFrame.innerHTML = data.qrSvg;
     qrUrl.textContent = data.formUrl;
 
@@ -254,13 +368,22 @@
     }
 
     complaints = data.complaints || [];
+    queuedComplaints = [];
+    updatePausedBanner();
     renderInitialCards();
 
     const highlighted = complaints.find((c) => c.is_highlighted);
     if (highlighted) {
       showSpotlight(highlighted);
+    } else {
+      showSpotlight(null);
     }
   }
+
+  questionScopeSelect.addEventListener('change', () => {
+    selectedScope = questionScopeSelect.value;
+    loadPublicSession(activeBaseUrl);
+  });
 
   shuffleBtn.addEventListener('click', () => {
     if (viewMode !== 'float') {
@@ -342,8 +465,13 @@
   });
 
   socket.on('display:complaint:new', (item) => {
+    if (!matchesCurrentScope(item)) return;
+
     if (isPaused) {
-      if (!queuedComplaints.some((q) => q.id === item.id) && !complaints.some((c) => c.id === item.id)) {
+      if (
+        !queuedComplaints.some((q) => q.id === item.id) &&
+        !complaints.some((c) => c.id === item.id)
+      ) {
         queuedComplaints.unshift(item);
         updatePausedBanner();
       }
@@ -358,7 +486,9 @@
 
   socket.on('display:complaint:highlighted', ({ complaint }) => {
     if (complaint) {
-      addOrUpdateComplaint(complaint, false);
+      if (matchesCurrentScope(complaint)) {
+        addOrUpdateComplaint(complaint, false);
+      }
       showSpotlight(complaint);
     } else {
       showSpotlight(null);
@@ -367,6 +497,18 @@
 
   socket.on('display:session:updated', (session) => {
     updateSessionBanner(session);
+  });
+
+  // Saat Admin memunculkan / mengganti pertanyaan aktif, otomatis fokus ke pertanyaan baru & hide jawaban lama
+  socket.on('session:question:changed', () => {
+    selectedScope = 'active';
+    if (isPaused) {
+      isPaused = false;
+      pauseBtn.classList.remove('active');
+      pauseBtn.textContent = 'Jeda';
+      physicsWall.setPaused(false);
+    }
+    loadPublicSession(activeBaseUrl);
   });
 
   loadPublicSession(activeBaseUrl);

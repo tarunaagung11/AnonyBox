@@ -37,6 +37,10 @@
         <span><strong>Anonim &amp; rahasia.</strong> Nama Anda tidak ditampilkan di layar.</span>
       </div>
 
+      <div id="activeQuestionBox" class="active-question-box hidden" aria-live="polite">
+        <p id="activeQuestionText" class="active-question-text"></p>
+      </div>
+
       <div id="closedBanner" class="alert alert-closed hidden">
         Sesi masukan sedang ditutup.
       </div>
@@ -73,7 +77,7 @@
 
         <div>
           <label class="field-label" for="content">
-            <span>Masukan / Keluhan</span>
+            <span id="contentFieldLabel">Masukan / Keluhan</span>
             <span id="charCount" class="field-meta char-count">0 / 1000</span>
           </label>
           <textarea
@@ -114,6 +118,7 @@
     </section>
   </main>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script src="/js/submit.js"></script>
 </body>
 </html>

@@ -26,6 +26,8 @@ const {
   getSessionBySlug,
   getSessionById,
   listSessionsWithCounts,
+  listSessionQuestions,
+  getQuestionById,
   listPublicComplaints,
   getPublicComplaintById,
   listAdminComplaints,
@@ -134,6 +136,47 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
 });
 
+function buildPublicSessionPayload(session) {
+  return {
+    id: session.id,
+    slug: session.slug,
+    title: session.title,
+    description: session.description,
+    is_open: Boolean(session.is_open),
+    auto_publish: Boolean(session.auto_publish),
+    active_question_id: session.active_question_id ?? null,
+    active_question_prompt: session.active_question_prompt ?? null,
+  };
+}
+
+function broadcastQuestionChange(sessionId) {
+  const updated = getSessionById(sessionId);
+  if (!updated) return null;
+  const sessionPayload = buildPublicSessionPayload(updated);
+  const questions = listSessionQuestions(updated.id);
+  const publicQuestions = questions.map((q) => ({
+    id: q.id,
+    order_number: q.order_number,
+    prompt: q.prompt,
+    published_count: q.published_count,
+  }));
+
+  io.to(`display:${updated.slug}`).emit('display:session:updated', sessionPayload);
+  io.to(`display:${updated.slug}`).emit('session:question:changed', {
+    session: sessionPayload,
+    questions: publicQuestions,
+  });
+  io.to(`participant:${updated.slug}`).emit('session:question:changed', {
+    session: sessionPayload,
+  });
+  io.to(`admin:${updated.slug}`).emit('admin:questions:updated', {
+    session: sessionPayload,
+    questions,
+  });
+
+  return { sessionPayload, questions };
+}
+
 // ---------- PUBLIC API (TANPA DATA IDENTITAS PELAPOR) ----------
 
 app.get('/api/sessions/:slug/public', async (req, res) => {
@@ -152,17 +195,42 @@ app.get('/api/sessions/:slug/public', async (req, res) => {
       color: { dark: '#083D22', light: '#FFFFFF' },
     });
 
-    const complaints = listPublicComplaints(session.id);
+    // Tentukan filter pertanyaan untuk layar proyektor:
+    // default = fokus hanya pada pertanyaan yang sedang aktif (jawaban lama terpisah/di-hide)
+    let scopeQuestionId = session.active_question_id ?? null;
+    const rawQ = req.query.questionId;
+    if (rawQ === 'all') {
+      scopeQuestionId = 'all';
+    } else if (rawQ === 'general' || rawQ === 'null') {
+      scopeQuestionId = null;
+    } else if (rawQ !== undefined && rawQ !== '') {
+      const parsedQ = Number(rawQ);
+      if (!Number.isNaN(parsedQ)) {
+        scopeQuestionId = parsedQ;
+      }
+    }
+
+    const complaints = listPublicComplaints(session.id, scopeQuestionId);
+    const questions = listSessionQuestions(session.id).map((q) => ({
+      id: q.id,
+      order_number: q.order_number,
+      prompt: q.prompt,
+      published_count: q.published_count,
+    }));
+    const generalPublishedCount = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM complaints
+           WHERE session_id = ? AND question_id IS NULL AND status = 'published'`
+        )
+        .get(session.id)?.cnt || 0
+    );
 
     return res.json({
-      session: {
-        id: session.id,
-        slug: session.slug,
-        title: session.title,
-        description: session.description,
-        is_open: Boolean(session.is_open),
-        auto_publish: Boolean(session.auto_publish),
-      },
+      session: buildPublicSessionPayload(session),
+      questions,
+      generalPublishedCount,
+      scopeQuestionId,
       categories: CATEGORIES,
       complaints,
       formUrl,
@@ -229,10 +297,23 @@ app.post('/api/sessions/:slug/complaints', (req, res) => {
       });
     }
 
-    // Anti-spam per perangkat/IP
+    // Tentukan pertanyaan tujuan (default ke pertanyaan aktif sesi saat ini)
+    let resolvedQuestionId = session.active_question_id ?? null;
+    if (req.body?.question_id !== undefined) {
+      if (req.body.question_id === null || req.body.question_id === '') {
+        resolvedQuestionId = null;
+      } else {
+        const candidateQ = getQuestionById(Number(req.body.question_id));
+        if (candidateQ && candidateQ.session_id === session.id) {
+          resolvedQuestionId = candidateQ.id;
+        }
+      }
+    }
+
+    // Anti-spam per perangkat/IP (dipisah per pertanyaan agar ganti pertanyaan langsung bisa dijawab)
     if (RATE_LIMIT_SECONDS > 0) {
       const clientId = String(req.headers['x-client-id'] || '').slice(0, 64);
-      const clientKey = `${session.id}:${req.ip}:${clientId}`;
+      const clientKey = `${session.id}:${resolvedQuestionId ?? 'general'}:${req.ip}:${clientId}`;
       const lastTs = lastSubmissionByKey.get(clientKey) || 0;
       const elapsedSec = (Date.now() - lastTs) / 1000;
       if (elapsedSec < RATE_LIMIT_SECONDS) {
@@ -259,9 +340,9 @@ app.post('/api/sessions/:slug/complaints', (req, res) => {
         error: 'Nama divisi/departemen maksimal 100 karakter.',
       });
     }
-    if (content.length < 5 || content.length > 1000) {
+    if (content.length < 2 || content.length > 1000) {
       return res.status(400).json({
-        error: 'Isi keluhan wajib diisi (5 sampai 1000 karakter).',
+        error: 'Isi jawaban/masukan wajib diisi (2 sampai 1000 karakter).',
       });
     }
 
@@ -270,6 +351,7 @@ app.post('/api/sessions/:slug/complaints', (req, res) => {
 
     const { publicRecord, adminRecord } = createComplaint({
       sessionId: session.id,
+      questionId: resolvedQuestionId,
       category,
       content,
       status,
@@ -454,16 +536,10 @@ app.patch('/api/admin/sessions/:id', requireAdmin, (req, res) => {
   ).run(title, description, isOpen, autoPublish, sessionId);
 
   const updated = getSessionById(sessionId);
-  const publicSessionPayload = {
-    id: updated.id,
-    slug: updated.slug,
-    title: updated.title,
-    description: updated.description,
-    is_open: Boolean(updated.is_open),
-    auto_publish: Boolean(updated.auto_publish),
-  };
+  const publicSessionPayload = buildPublicSessionPayload(updated);
 
   io.to(`display:${updated.slug}`).emit('display:session:updated', publicSessionPayload);
+  io.to(`participant:${updated.slug}`).emit('display:session:updated', publicSessionPayload);
   io.to(`admin:${updated.slug}`).emit('admin:session:updated', publicSessionPayload);
 
   return res.json({ session: publicSessionPayload });
@@ -486,13 +562,117 @@ app.get('/api/admin/sessions/:id/complaints', requireAdmin, (req, res) => {
     return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
   }
   const complaints = listAdminComplaints(session.id);
+  const questions = listSessionQuestions(session.id);
   return res.json({
     session: {
       ...session,
       is_open: Boolean(session.is_open),
       auto_publish: Boolean(session.auto_publish),
     },
+    questions,
     complaints,
+  });
+});
+
+app.post('/api/admin/sessions/:id/questions', requireAdmin, (req, res) => {
+  const sessionId = Number(req.params.id);
+  const session = getSessionById(sessionId);
+  if (!session) {
+    return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
+  }
+
+  const prompt = String(req.body?.prompt || '').trim();
+  const activate = req.body?.activate !== false;
+
+  if (prompt.length < 3 || prompt.length > 300) {
+    return res.status(400).json({
+      error: 'Pertanyaan harus diisi 3 sampai 300 karakter.',
+    });
+  }
+
+  const info = db
+    .prepare('INSERT INTO session_questions (session_id, prompt) VALUES (?, ?)')
+    .run(sessionId, prompt);
+  const questionId = Number(info.lastInsertRowid);
+
+  if (activate) {
+    db.prepare('UPDATE sessions SET active_question_id = ? WHERE id = ?').run(
+      questionId,
+      sessionId
+    );
+    db.prepare('UPDATE complaints SET is_highlighted = 0 WHERE session_id = ?').run(
+      sessionId
+    );
+    io.to(`display:${session.slug}`).emit('display:complaint:highlighted', {
+      complaint: null,
+    });
+  }
+
+  const state = broadcastQuestionChange(sessionId);
+  const createdQuestion =
+    state?.questions.find((q) => q.id === questionId) || getQuestionById(questionId);
+
+  return res.status(201).json({
+    question: createdQuestion,
+    session: state?.sessionPayload,
+    questions: state?.questions || [],
+  });
+});
+
+app.patch('/api/admin/sessions/:id/active-question', requireAdmin, (req, res) => {
+  const sessionId = Number(req.params.id);
+  const session = getSessionById(sessionId);
+  if (!session) {
+    return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
+  }
+
+  const rawId = req.body?.question_id;
+  let nextQuestionId = null;
+
+  if (rawId !== null && rawId !== undefined && rawId !== '') {
+    const q = getQuestionById(Number(rawId));
+    if (!q || q.session_id !== sessionId) {
+      return res.status(404).json({ error: 'Pertanyaan tidak ditemukan dalam sesi ini.' });
+    }
+    nextQuestionId = q.id;
+  }
+
+  db.prepare('UPDATE sessions SET active_question_id = ? WHERE id = ?').run(
+    nextQuestionId,
+    sessionId
+  );
+  db.prepare('UPDATE complaints SET is_highlighted = 0 WHERE session_id = ?').run(
+    sessionId
+  );
+  io.to(`display:${session.slug}`).emit('display:complaint:highlighted', {
+    complaint: null,
+  });
+
+  const state = broadcastQuestionChange(sessionId);
+  return res.json({
+    session: state?.sessionPayload,
+    questions: state?.questions || [],
+  });
+});
+
+app.delete('/api/admin/questions/:id', requireAdmin, (req, res) => {
+  const questionId = Number(req.params.id);
+  const existingQ = getQuestionById(questionId);
+  if (!existingQ) {
+    return res.status(404).json({ error: 'Pertanyaan tidak ditemukan.' });
+  }
+
+  const session = getSessionById(existingQ.session_id);
+  if (req.query.deleteAnswers === '1') {
+    db.prepare('DELETE FROM complaints WHERE question_id = ?').run(questionId);
+  }
+  db.prepare('DELETE FROM session_questions WHERE id = ?').run(questionId);
+
+  const state = session ? broadcastQuestionChange(session.id) : null;
+  return res.json({
+    ok: true,
+    session: state?.sessionPayload,
+    questions: state?.questions || [],
   });
 });
 
@@ -659,11 +839,17 @@ app.get('/api/admin/sessions/:id/export.csv', requireAdmin, (req, res) => {
     return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
   }
 
+  const questions = listSessionQuestions(session.id);
+  const questionOrderMap = new Map(
+    questions.map((q) => [q.id, `P${q.order_number}: ${q.prompt}`])
+  );
+
   const rows = listAdminComplaints(session.id);
   const headers = [
     'ID',
     'Waktu Masuk (UTC)',
-    'Isi Masukan / Keluhan',
+    'Pertanyaan / Topik',
+    'Isi Jawaban / Masukan',
     'Status Layar',
     'Nama Pelapor (Internal)',
     'Divisi',
@@ -673,10 +859,14 @@ app.get('/api/admin/sessions/:id/export.csv', requireAdmin, (req, res) => {
 
   const lines = [headers.map(escapeCsvCell).join(',')];
   for (const row of rows) {
+    const questionLabel = row.question_id
+      ? questionOrderMap.get(row.question_id) || row.question_prompt || `Pertanyaan #${row.question_id}`
+      : 'Masukan Umum';
     lines.push(
       [
         row.id,
         row.created_at,
+        questionLabel,
         row.content,
         row.status,
         row.reporter_name,
@@ -707,6 +897,13 @@ io.on('connection', (socket) => {
     const session = getSessionBySlug(slug);
     if (!session) return;
     socket.join(`display:${session.slug}`);
+  });
+
+  socket.on('join:participant', (slug) => {
+    if (typeof slug !== 'string' || !slug) return;
+    const session = getSessionBySlug(slug);
+    if (!session) return;
+    socket.join(`participant:${session.slug}`);
   });
 
   socket.on('join:admin', (slug, ack) => {

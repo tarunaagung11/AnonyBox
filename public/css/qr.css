@@ -118,6 +118,19 @@ body {
   color: var(--q-ink-secondary);
 }
 
+.qr-question-prompt {
+  margin: 0;
+  max-width: 720px;
+  padding: 12px 20px;
+  border-radius: 14px;
+  background: var(--q-surface);
+  border: 1.5px solid var(--q-accent);
+  font-size: clamp(1.1rem, 1.7vw, 1.45rem);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--q-ink);
+}
+
 .qr-big-frame {
   width: min(380px, 76vw);
   height: min(380px, 76vw);

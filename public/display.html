@@ -23,6 +23,7 @@
     </div>
 
     <div class="topbar-controls">
+      <select id="questionScopeSelect" class="ctrl-select hidden" aria-label="Pilih pertanyaan yang ditampilkan"></select>
       <button type="button" id="shuffleBtn" class="ctrl-btn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="16 3 21 3 21 8" />
@@ -45,6 +46,10 @@
 
   <main id="displayBody" class="display-body">
     <section class="feed-pane mode-float" id="feedPane" aria-live="polite">
+      <div id="questionStageBanner" class="question-stage-banner hidden">
+        <p id="questionStagePrompt" class="question-stage-prompt"></p>
+      </div>
+
       <div id="pausedBanner" class="paused-banner hidden">
         <span id="pausedCountText">Layar dijeda</span>
         <button type="button" id="resumeBtn" class="btn btn-secondary btn-sm">
