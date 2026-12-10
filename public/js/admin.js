@@ -271,23 +271,35 @@
 
   function renderLanChips() {
     lanChips.innerHTML = '';
-    if (availableLanUrls.length === 0) {
-      lanChips.classList.add('hidden');
-      return;
-    }
+    const currentOrigin = window.location.origin;
+    const options = [
+      {
+        label: `URL Sekarang: ${currentOrigin.replace(/^https?:\/\//, '')}`,
+        url: currentOrigin,
+        toast: 'QR diperbarui ke URL yang digunakan sekarang',
+      },
+      ...availableLanUrls
+        .filter((item) => item.url !== currentOrigin)
+        .map((item) => ({
+          label: `${item.interface}: ${item.url.replace(/^https?:\/\//, '')}`,
+          url: item.url,
+          toast: `QR diperbarui ke ${item.interface}`,
+        })),
+    ];
+
     lanChips.classList.remove('hidden');
-    for (const item of availableLanUrls) {
+    for (const opt of options) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `lan-chip${item.url === baseUrl ? ' active' : ''}`;
-      btn.textContent = `${item.interface}: ${item.url.replace(/^https?:\/\//, '')}`;
+      btn.className = `lan-chip${opt.url === baseUrl ? ' active' : ''}`;
+      btn.textContent = opt.label;
       btn.addEventListener('click', () => {
-        baseUrl = item.url;
+        baseUrl = opt.url;
         baseUrlInput.value = baseUrl;
         localStorage.setItem('suararapat_base_url', baseUrl);
         renderLanChips();
         renderActiveSessionHeader(getActiveSession());
-        showToast(`QR diperbarui ke ${item.interface}`);
+        showToast(opt.toast);
       });
       lanChips.appendChild(btn);
     }

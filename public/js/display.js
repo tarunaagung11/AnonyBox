@@ -228,12 +228,21 @@
     qrFrame.innerHTML = data.qrSvg;
     qrUrl.textContent = data.formUrl;
 
-    if (Array.isArray(data.lanUrls) && data.lanUrls.length > 1) {
+    const currentOrigin = window.location.origin;
+    const lanList = Array.isArray(data.lanUrls) ? data.lanUrls : [];
+    const options = [
+      { url: currentOrigin, label: `${currentOrigin} (URL Sekarang)` },
+      ...lanList
+        .filter((item) => item.url !== currentOrigin)
+        .map((item) => ({ url: item.url, label: `${item.url} (${item.interface})` })),
+    ];
+
+    if (options.length > 1) {
       lanSelect.innerHTML = '';
-      data.lanUrls.forEach((item) => {
+      options.forEach((item) => {
         const opt = document.createElement('option');
         opt.value = item.url;
-        opt.textContent = `${item.url} (${item.interface})`;
+        opt.textContent = item.label;
         if (data.formUrl.startsWith(item.url)) {
           opt.selected = true;
         }
