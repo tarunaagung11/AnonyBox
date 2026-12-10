@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harita — Interactive Anonymous Wall</title>
+  <link rel="icon" type="image/png" href="/img/harita-logo.png" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/display.css" />
+</head>
+<body>
+  <header class="display-topbar">
+    <div class="topbar-left">
+      <img src="/img/harita-logo.png" alt="Harita" class="harita-brand-logo" />
+      <div id="livePill" class="live-indicator">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="liveText">Live</span>
+      </div>
+      <div class="session-heading">
+        <h1 id="sessionTitle">Memuat…</h1>
+        <span id="complaintCount" class="count-label">0 masukan</span>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <button type="button" id="shuffleBtn" class="ctrl-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="16 3 21 3 21 8" />
+          <line x1="4" y1="20" x2="21" y2="3" />
+          <polyline points="21 16 21 21 16 21" />
+          <line x1="15" y1="15" x2="21" y2="21" />
+          <line x1="4" y1="4" x2="9" y2="9" />
+        </svg>
+        <span>Shuffle</span>
+      </button>
+      <button type="button" id="viewModeBtn" class="ctrl-btn">Mode Grid</button>
+      <button type="button" id="pauseBtn" class="ctrl-btn">Jeda</button>
+      <button type="button" id="themeBtn" class="ctrl-btn">Terang</button>
+      <a id="qrFullLink" href="#" class="ctrl-btn">QR Penuh</a>
+      <button type="button" id="toggleQrBtn" class="ctrl-btn">Sembunyikan QR</button>
+      <button type="button" id="fullscreenBtn" class="ctrl-btn">Fullscreen</button>
+      <a href="/admin" class="ctrl-btn">Admin</a>
+    </div>
+  </header>
+
+  <main id="displayBody" class="display-body">
+    <section class="feed-pane mode-float" id="feedPane" aria-live="polite">
+      <div id="pausedBanner" class="paused-banner hidden">
+        <span id="pausedCountText">Layar dijeda</span>
+        <button type="button" id="resumeBtn" class="btn btn-secondary btn-sm">
+          Lanjutkan
+        </button>
+      </div>
+
+      <div id="emptyBoard" class="empty-board">
+        <h2>Menunggu masukan masuk</h2>
+        <p>Scan QR Code di sisi kanan untuk mengirim masukan secara anonim dan rahasia.</p>
+      </div>
+
+      <div id="feedStage" class="feed-stage hidden"></div>
+      <div id="stageHint" class="stage-hint hidden">Geser &amp; lempar kartu · Klik untuk perbesar</div>
+    </section>
+
+    <aside class="qr-dock" aria-label="QR Code peserta">
+      <h2 class="qr-title">Scan untuk Kirim Masukan</h2>
+      <div id="qrFrame" class="qr-frame" aria-label="QR Code menuju form masukan"></div>
+      <div id="qrUrl" class="qr-url">Memuat tautan…</div>
+      <div class="qr-privacy">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+        <span>Anonim &amp; rahasia</span>
+      </div>
+      <div id="lanPickerWrap" class="lan-picker hidden">
+        <label for="lanSelect">Ganti IP Jaringan (Wi-Fi / LAN)</label>
+        <select id="lanSelect"></select>
+      </div>
+    </aside>
+  </main>
+
+  <div id="spotlightOverlay" class="spotlight-overlay hidden" role="dialog" aria-modal="true" aria-label="Sorotan masukan">
+    <article class="spotlight-card">
+      <p id="spotlightContent" class="spotlight-content"></p>
+      <div class="spotlight-foot">
+        <span id="spotlightTime"></span>
+        <button type="button" id="closeSpotlightBtn" class="ctrl-btn">Tutup (Esc)</button>
+      </div>
+    </article>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/physics-wall.js"></script>
+  <script src="/js/display.js"></script>
+</body>
+</html>

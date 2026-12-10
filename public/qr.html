@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harita — QR Sesi</title>
+  <link rel="icon" type="image/png" href="/img/harita-logo.png" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/qr.css" />
+</head>
+<body>
+  <header class="qr-topbar">
+    <span id="qrCountPill" class="qr-count-pill">0 masukan masuk</span>
+    <div class="qr-topbar-actions">
+      <a id="openLiveBtn" href="#" class="q-btn q-btn-primary">Layar Masukan Live</a>
+      <button type="button" id="themeBtn" class="q-btn">Terang</button>
+      <button type="button" id="fullscreenBtn" class="q-btn">Fullscreen</button>
+      <a href="/admin" class="q-btn">Admin</a>
+    </div>
+  </header>
+
+  <main class="qr-stage">
+    <img src="/img/harita-logo.png" alt="Harita" class="qr-brand-logo" />
+    <h1 id="sessionTitle">General Meeting</h1>
+    <p class="qr-subtitle">Scan QR Code untuk masuk ke form masukan</p>
+
+    <div id="qrBigFrame" class="qr-big-frame" aria-label="QR Code form masukan"></div>
+    <div id="qrUrlBar" class="qr-url-bar">Memuat tautan…</div>
+
+    <div class="qr-privacy-line">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </svg>
+      <span>Anonim &amp; rahasia</span>
+    </div>
+
+    <div id="lanRow" class="qr-lan-row hidden">
+      <label for="lanSelect">Ganti IP Jaringan:</label>
+      <select id="lanSelect"></select>
+    </div>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/qr.js"></script>
+</body>
+</html>

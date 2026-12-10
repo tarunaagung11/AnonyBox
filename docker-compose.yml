@@ -1,0 +1,34 @@
+services:
+  anonybox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: anonybox:latest
+    container_name: anonybox
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      # Database SQLite tersimpan permanen di host / dataset TrueNAS
+      - ./data:/app/data
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Opsional: isi dengan IP TrueNAS atau domain HTTPS (misal http://192.168.10.50:3000)
+      # Jika dikosongkan, otomatis mengikuti host yang dibuka di browser
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-admin123}"
+      SESSION_SECRET: "${SESSION_SECRET:-9f4e7c2b1a8d6e3f0c5b4a9d8e7f6c1b2a3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f}"
+      RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-10}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/sessions/general-meeting/public').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

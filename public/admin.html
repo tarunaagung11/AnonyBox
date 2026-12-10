@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harita — Admin Internal</title>
+  <link rel="icon" type="image/png" href="/img/harita-logo.png" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <section id="loginView" class="login-wrap">
+    <div class="login-card">
+      <div class="brand-lockup" style="margin-bottom: 16px;">
+        <img src="/img/harita-logo.png" alt="Harita" class="brand-logo-img" />
+        <span>Harita</span>
+      </div>
+      <h1>Masuk Admin</h1>
+      <p>Kelola sesi rapat, QR Code, moderasi layar, dan data tindak lanjut internal.</p>
+      <form id="loginForm" class="login-form">
+        <div>
+          <label class="field-label" for="loginUsername">Username</label>
+          <input id="loginUsername" type="text" class="input" autocomplete="username" required />
+        </div>
+        <div>
+          <label class="field-label" for="loginPassword">Password</label>
+          <input id="loginPassword" type="password" class="input" autocomplete="current-password" required />
+        </div>
+        <div id="loginError" class="alert-error hidden" role="alert"></div>
+        <button type="submit" id="loginBtn" class="btn btn-primary" style="width: 100%;">
+          Masuk
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="dashboardView" class="admin-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-lockup">
+          <img src="/img/harita-logo.png" alt="Harita" class="brand-logo-img" />
+          <span>Harita</span>
+        </div>
+        <span class="badge badge-accent">Internal</span>
+      </div>
+
+      <div class="sidebar-section-head">
+        <span>Sesi Rapat</span>
+        <button type="button" id="openNewSessionBtn" class="btn btn-primary btn-sm">
+          + Sesi Baru
+        </button>
+      </div>
+
+      <div id="sessionList" class="session-list"></div>
+
+      <div class="sidebar-footer">
+        <div class="admin-user-row">
+          <span>Admin: <strong id="adminUsername">-</strong></span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="openPasswordModalBtn" class="btn btn-secondary btn-sm" style="flex: 1;">
+            Ganti Password
+          </button>
+          <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">
+            Keluar
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <div id="noSessionSelected" class="empty-state hidden">
+        Pilih sesi rapat di sebelah kiri atau buat sesi baru untuk memulai.
+      </div>
+
+      <div id="sessionWorkspace" class="hidden">
+        <header class="panel-header">
+          <div class="panel-title-wrap">
+            <h1 id="activeSessionTitle">-</h1>
+          </div>
+
+          <div class="header-actions">
+            <a id="openQrPageLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+              QR Layar Penuh
+            </a>
+            <a id="openDisplayLink" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+              Buka Layar Live
+            </a>
+            <a id="exportCsvLink" href="#" class="btn btn-secondary btn-sm">
+              Export CSV
+            </a>
+          </div>
+        </header>
+
+        <section class="qr-generator-panel" aria-label="Generator Link dan QR Code">
+          <div id="qrInlineBox" class="qr-inline-box" aria-label="QR Code aktif"></div>
+
+          <div class="qr-gen-details">
+            <div class="qr-gen-url-row">
+              <span class="qr-gen-url-text" id="activeFormUrl">-</span>
+              <button type="button" id="copyFormUrlBtn" class="btn btn-secondary btn-sm">
+                Salin Link
+              </button>
+              <a id="openFormLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+                Buka Form
+              </a>
+            </div>
+
+            <div class="qr-host-row">
+              <label for="baseUrlInput" class="sr-only">Alamat Host atau IP</label>
+              <input
+                id="baseUrlInput"
+                type="url"
+                class="qr-host-input"
+                placeholder="http://192.168.x.x:3000"
+              />
+              <button type="button" id="applyBaseUrlBtn" class="btn btn-secondary btn-sm">
+                Generate Ulang QR
+              </button>
+              <a id="downloadQrLink" href="#" class="btn btn-ghost btn-sm">
+                Download PNG
+              </a>
+            </div>
+
+            <div id="lanChips" class="lan-chips hidden" aria-label="Pilihan IP jaringan lokal"></div>
+          </div>
+        </section>
+
+        <section class="toolbar-panel" aria-label="Kontrol sesi dan ringkasan">
+          <div class="control-bar">
+            <div class="toggle-group">
+              <label class="switch-label">
+                <input id="toggleOpen" type="checkbox" class="switch-input" />
+                <span id="toggleOpenLabel">Form Dibuka</span>
+              </label>
+
+              <label class="switch-label">
+                <input id="toggleAutoPublish" type="checkbox" class="switch-input" />
+                <span id="toggleAutoPublishLabel">Langsung Tampil di Layar</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="summary-strip" aria-label="Statistik sesi">
+            <span class="stat-item"><span class="stat-num" id="kpiTotal">0</span> total</span>
+            <span class="stat-item"><span class="stat-num" id="kpiPublished">0</span> tayang</span>
+            <span class="stat-item"><span class="stat-num" id="kpiPending">0</span> menunggu</span>
+            <span class="stat-item"><span class="stat-num" id="kpiHidden">0</span> disembunyikan</span>
+            <span class="stat-item"><span class="stat-num" id="kpiResolved">0</span> selesai ditindaklanjuti</span>
+          </div>
+        </section>
+
+        <section class="filter-bar" aria-label="Filter masukan">
+          <input
+            id="searchInput"
+            type="search"
+            class="input"
+            placeholder="Cari isi masukan, nama pelapor, atau divisi…"
+          />
+          <select id="filterScreenStatus" class="select">
+            <option value="all">Semua Status Layar</option>
+            <option value="published">Tayang di Layar</option>
+            <option value="pending">Menunggu Moderasi</option>
+            <option value="hidden">Disembunyikan</option>
+          </select>
+          <select id="filterFollowup" class="select">
+            <option value="all">Semua Tindak Lanjut</option>
+            <option value="baru">Baru</option>
+            <option value="diproses">Diproses</option>
+            <option value="selesai">Selesai</option>
+          </select>
+        </section>
+
+        <section id="complaintList" class="complaint-list"></section>
+      </div>
+    </main>
+  </div>
+
+  <!-- DIALOG SESI BARU -->
+  <dialog id="newSessionModal" class="app-dialog" aria-label="Buat sesi rapat baru">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2>Buat Sesi Baru</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="newSessionModal">Tutup</button>
+      </div>
+      <form id="newSessionForm" class="dialog-form">
+        <div>
+          <label class="field-label" for="newSessionTitle">Judul Sesi</label>
+          <input id="newSessionTitle" type="text" class="input" placeholder="Contoh: General Meeting Q4" required />
+        </div>
+        <div>
+          <label class="field-label" for="newSessionSlug">
+            <span>Kode URL</span>
+            <span class="field-meta">Opsional</span>
+          </label>
+          <input id="newSessionSlug" type="text" class="input" placeholder="Otomatis dari judul" />
+        </div>
+        <label class="switch-label">
+          <input id="newSessionAutoPublish" type="checkbox" class="switch-input" checked />
+          <span>Langsung tampil otomatis di layar proyektor</span>
+        </label>
+        <div id="newSessionError" class="alert-error hidden"></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" data-close-dialog="newSessionModal">Batal</button>
+          <button type="submit" class="btn btn-primary">Buat Sesi</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- DIALOG GANTI PASSWORD -->
+  <dialog id="passwordModal" class="app-dialog" aria-label="Ganti password admin">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2>Ganti Password</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="passwordModal">Tutup</button>
+      </div>
+      <form id="passwordForm" class="dialog-form">
+        <div>
+          <label class="field-label" for="currentPassword">Password Saat Ini</label>
+          <input id="currentPassword" type="password" class="input" required />
+        </div>
+        <div>
+          <label class="field-label" for="newPassword">Password Baru (min. 6 karakter)</label>
+          <input id="newPassword" type="password" class="input" minlength="6" required />
+        </div>
+        <div id="passwordError" class="alert-error hidden"></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" data-close-dialog="passwordModal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

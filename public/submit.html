@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harita — Kirim Masukan</title>
+  <link rel="icon" type="image/png" href="/img/harita-logo.png" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/submit.css" />
+</head>
+<body>
+  <main class="submit-shell">
+    <section class="submit-card" id="loadingCard" aria-busy="true">
+      <div class="skeleton-line title"></div>
+      <div class="skeleton-line box"></div>
+      <div class="skeleton-line box"></div>
+    </section>
+
+    <section class="submit-card hidden" id="notFoundCard">
+      <h1 class="session-title">Sesi tidak ditemukan</h1>
+      <p style="margin: 0; color: var(--ink-secondary); line-height: 1.5;">
+        Silakan scan ulang QR Code pada layar rapat.
+      </p>
+    </section>
+
+    <section class="submit-card hidden" id="mainCard">
+      <div class="submit-head">
+        <img src="/img/harita-logo.png" alt="Harita" class="submit-brand-logo" />
+        <h1 class="session-title" id="sessionTitle">General Meeting</h1>
+      </div>
+
+      <div class="privacy-assurance" role="note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+        <span><strong>Anonim &amp; rahasia.</strong> Nama Anda tidak ditampilkan di layar.</span>
+      </div>
+
+      <div id="closedBanner" class="alert alert-closed hidden">
+        Sesi masukan sedang ditutup.
+      </div>
+
+      <form id="complaintForm" class="form-stack" novalidate>
+        <div class="identity-row">
+          <div>
+            <label class="field-label" for="reporterName">Nama</label>
+            <input
+              id="reporterName"
+              name="reporter_name"
+              type="text"
+              class="input"
+              placeholder="Nama Anda"
+              maxlength="100"
+              autocomplete="name"
+              required
+            />
+          </div>
+
+          <div>
+            <label class="field-label" for="department">Divisi</label>
+            <input
+              id="department"
+              name="department"
+              type="text"
+              class="input"
+              placeholder="Divisi / Tim"
+              maxlength="100"
+              autocomplete="organization-title"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="content">
+            <span>Masukan / Keluhan</span>
+            <span id="charCount" class="field-meta char-count">0 / 1000</span>
+          </label>
+          <textarea
+            id="content"
+            name="content"
+            class="textarea"
+            placeholder="Tulis masukan atau keluhan Anda…"
+            maxlength="1000"
+            rows="5"
+            required
+          ></textarea>
+        </div>
+
+        <div id="formError" class="alert alert-error hidden" role="alert"></div>
+
+        <button type="submit" id="submitBtn" class="btn btn-primary submit-btn">
+          Kirim Masukan
+        </button>
+      </form>
+
+      <div id="successState" class="success-state hidden">
+        <div class="success-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+        </div>
+        <h2>Masukan terkirim</h2>
+        <p id="successMessage">Masukan Anda sudah terkirim secara anonim.</p>
+        <div class="success-actions">
+          <button type="button" id="sendAnotherBtn" class="btn btn-primary">
+            Kirim Masukan Lain
+          </button>
+          <button type="button" id="resetIdentityBtn" class="btn btn-ghost btn-sm">
+            Ganti Nama
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/submit.js"></script>
+</body>
+</html>
